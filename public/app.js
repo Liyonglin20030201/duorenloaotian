@@ -286,16 +286,16 @@ function switchTab(tab) {
     if (headerTitle) {
         if (tab === 'public') {
             headerTitle.textContent = '🌐 公共频道';
-        } else if (tab === 'private' && activePrivateChatId) {
-            const chatData = privateChatWindows.get(activePrivateChatId);
-            if (chatData) {
-                headerTitle.textContent = chatData.avatar + ' ' + chatData.nickname;
+        } else if (tab === 'private') {
+            if (activePrivateChatId) {
+                const chatData = privateChatWindows.get(activePrivateChatId);
+                if (chatData) {
+                    headerTitle.textContent = chatData.avatar + ' ' + chatData.nickname;
+                }
+            } else {
+                headerTitle.textContent = '💬 私聊';
             }
         }
-    }
-
-    if (tab === 'private' && activePrivateChatId) {
-        clearUnreadCount(activePrivateChatId);
     }
 }
 
@@ -367,10 +367,15 @@ function toggleEmojiPicker(target, inputElement = null) {
     
     if (picker.classList.contains('hidden')) {
         picker.classList.remove('hidden');
-        if (inputElement) {
-            positionEmojiPicker(inputElement);
-        } else if (target === 'public') {
-            positionEmojiPicker(document.getElementById('publicInput'));
+        
+        const targetInput = inputElement || (target === 'public' ? document.getElementById('publicInput') : null);
+        
+        if (targetInput) {
+            requestAnimationFrame(() => {
+                requestAnimationFrame(() => {
+                    positionEmojiPicker(targetInput);
+                });
+            });
         }
     } else {
         picker.classList.add('hidden');
@@ -379,7 +384,7 @@ function toggleEmojiPicker(target, inputElement = null) {
 
 function positionEmojiPicker(inputElement) {
     const picker = document.getElementById('emojiPicker');
-    if (!inputElement) return;
+    if (!inputElement || !picker) return;
 
     const rect = inputElement.getBoundingClientRect();
     const pickerHeight = picker.offsetHeight || 250;
@@ -425,10 +430,15 @@ function insertEmoji(emoji) {
     picker.classList.add('hidden');
 }
 
-function openPrivateChat(userId, nickname, avatar) {
+function openPrivateChat(userId, nickname, avatar, isUserInitiated = true) {
+    closeSidebar();
+
     if (privateChatWindows.has(userId)) {
         setActivePrivateChat(userId);
-        clearUnreadCount(userId);
+        switchTab('private');
+        if (isUserInitiated) {
+            clearUnreadCount(userId);
+        }
         return;
     }
 
@@ -485,6 +495,7 @@ function openPrivateChat(userId, nickname, avatar) {
     tabEl.addEventListener('click', (e) => {
         if (!e.target.classList.contains('tab-close')) {
             setActivePrivateChat(userId);
+            switchTab('private');
             clearUnreadCount(userId);
         }
     });
@@ -511,6 +522,20 @@ function openPrivateChat(userId, nickname, avatar) {
         clearUnreadCount(userId);
     });
 
+    const existingUnread = unreadCounts.get(userId) || 0;
+    if (existingUnread > 0) {
+        const tabBadgeEl = tabEl.querySelector(`[data-tab-unread="${userId}"]`);
+        if (tabBadgeEl) {
+            tabBadgeEl.textContent = existingUnread > 99 ? '99+' : existingUnread;
+            tabBadgeEl.classList.remove('hidden');
+        }
+        const userBadgeEl = document.querySelector(`[data-unread="${userId}"]`);
+        if (userBadgeEl) {
+            userBadgeEl.textContent = existingUnread > 99 ? '99+' : existingUnread;
+            userBadgeEl.classList.remove('hidden');
+        }
+    }
+
     ws.send(JSON.stringify({
         type: 'get_private_history',
         withUserId: userId
@@ -518,6 +543,10 @@ function openPrivateChat(userId, nickname, avatar) {
 
     setActivePrivateChat(userId);
     switchTab('private');
+
+    if (isUserInitiated) {
+        clearUnreadCount(userId);
+    }
 }
 
 function setActivePrivateChat(userId) {
@@ -662,20 +691,17 @@ function handlePrivateMessage(message) {
             }
             const avatar = message.fromUserId === currentUserId ? message.fromAvatar : message.toAvatar;
             const nickname = message.fromUserId === currentUserId ? message.toNickname : message.fromNickname;
-            openPrivateChat(chatUserId, nickname, avatar);
+            openPrivateChat(chatUserId, nickname, avatar, false);
         } else {
             return;
         }
     } else {
         if (isFromOthers) {
             const isActiveChat = activePrivateChatId === chatUserId;
-            if (!isActiveChat) {
+            const isPrivateTabActive = document.querySelector('[data-tab="private"]').classList.contains('active');
+            
+            if (!isActiveChat || !isPrivateTabActive) {
                 incrementUnreadCount(chatUserId);
-            } else {
-                const isPrivateTabActive = !document.querySelector('[data-tab="private"]').classList.contains('active');
-                if (isPrivateTabActive) {
-                    incrementUnreadCount(chatUserId);
-                }
             }
         }
     }
