@@ -24,12 +24,16 @@ const emojis = [
     '💚', '💙', '💜', '🖤', '🤍', '💔', '💣', '💫'
 ];
 
+const MAX_PRIVATE_CHATS = 5;
+
 let ws = null;
 let currentUserId = null;
 let currentUserNickname = '';
 let currentUserAvatar = '';
 let selectedAvatarIndex = 0;
 let privateChatWindows = new Map();
+let activePrivateChatId = null;
+let unreadCounts = new Map();
 let currentEmojiTarget = null;
 
 document.addEventListener('DOMContentLoaded', () => {
@@ -92,12 +96,40 @@ function bindEvents() {
         if (e.key === 'Enter') sendPublicMessage();
     });
 
+    const sidebarToggle = document.getElementById('sidebarToggle');
+    const sidebarClose = document.getElementById('sidebarClose');
+    const sidebarOverlay = document.getElementById('sidebarOverlay');
+    
+    if (sidebarToggle) {
+        sidebarToggle.addEventListener('click', openSidebar);
+    }
+    if (sidebarClose) {
+        sidebarClose.addEventListener('click', closeSidebar);
+    }
+    if (sidebarOverlay) {
+        sidebarOverlay.addEventListener('click', closeSidebar);
+    }
+
     document.addEventListener('click', (e) => {
         const picker = document.getElementById('emojiPicker');
         if (!picker.contains(e.target) && !e.target.classList.contains('emoji-btn')) {
             picker.classList.add('hidden');
         }
     });
+}
+
+function openSidebar() {
+    const sidebar = document.getElementById('sidebar');
+    const overlay = document.getElementById('sidebarOverlay');
+    if (sidebar) sidebar.classList.add('active');
+    if (overlay) overlay.classList.add('active');
+}
+
+function closeSidebar() {
+    const sidebar = document.getElementById('sidebar');
+    const overlay = document.getElementById('sidebarOverlay');
+    if (sidebar) sidebar.classList.remove('active');
+    if (overlay) overlay.classList.remove('active');
 }
 
 function handleLogin() {
@@ -208,12 +240,18 @@ function addUserToList(user) {
     item.dataset.userId = user.id;
     
     item.innerHTML = `
-        <span class="avatar">${user.avatar}</span>
+        <div class="user-avatar-wrapper">
+            <span class="avatar">${user.avatar}</span>
+            <span class="user-unread-badge hidden" data-unread="${user.id}">0</span>
+        </div>
         <span class="user-name">${user.nickname}</span>
     `;
 
     if (user.id !== currentUserId) {
-        item.addEventListener('click', () => openPrivateChat(user.id, user.nickname, user.avatar));
+        item.addEventListener('click', () => {
+            closeSidebar();
+            openPrivateChat(user.id, user.nickname, user.avatar);
+        });
     }
 
     userList.appendChild(item);
@@ -243,6 +281,22 @@ function switchTab(tab) {
 
     document.getElementById('publicPanel').classList.toggle('hidden', tab !== 'public');
     document.getElementById('privatePanel').classList.toggle('hidden', tab !== 'private');
+
+    const headerTitle = document.getElementById('headerTitle');
+    if (headerTitle) {
+        if (tab === 'public') {
+            headerTitle.textContent = '🌐 公共频道';
+        } else if (tab === 'private' && activePrivateChatId) {
+            const chatData = privateChatWindows.get(activePrivateChatId);
+            if (chatData) {
+                headerTitle.textContent = chatData.avatar + ' ' + chatData.nickname;
+            }
+        }
+    }
+
+    if (tab === 'private' && activePrivateChatId) {
+        clearUnreadCount(activePrivateChatId);
+    }
 }
 
 function loadPublicMessages(messages) {
@@ -307,15 +361,49 @@ function sendPublicMessage() {
     input.value = '';
 }
 
-function toggleEmojiPicker(target) {
+function toggleEmojiPicker(target, inputElement = null) {
     const picker = document.getElementById('emojiPicker');
     currentEmojiTarget = target;
     
     if (picker.classList.contains('hidden')) {
         picker.classList.remove('hidden');
+        if (inputElement) {
+            positionEmojiPicker(inputElement);
+        } else if (target === 'public') {
+            positionEmojiPicker(document.getElementById('publicInput'));
+        }
     } else {
         picker.classList.add('hidden');
     }
+}
+
+function positionEmojiPicker(inputElement) {
+    const picker = document.getElementById('emojiPicker');
+    if (!inputElement) return;
+
+    const rect = inputElement.getBoundingClientRect();
+    const pickerHeight = picker.offsetHeight || 250;
+    const pickerWidth = picker.offsetWidth || 320;
+    
+    let top = rect.top - pickerHeight - 10;
+    let left = rect.left;
+    
+    if (top < 10) {
+        top = rect.bottom + 10;
+    }
+    
+    if (left + pickerWidth > window.innerWidth) {
+        left = window.innerWidth - pickerWidth - 10;
+    }
+    if (left < 10) {
+        left = 10;
+    }
+
+    picker.style.position = 'fixed';
+    picker.style.top = top + 'px';
+    picker.style.left = left + 'px';
+    picker.style.bottom = 'auto';
+    picker.style.transform = 'none';
 }
 
 function insertEmoji(emoji) {
@@ -339,28 +427,39 @@ function insertEmoji(emoji) {
 
 function openPrivateChat(userId, nickname, avatar) {
     if (privateChatWindows.has(userId)) {
+        setActivePrivateChat(userId);
+        clearUnreadCount(userId);
         return;
     }
 
+    if (privateChatWindows.size >= MAX_PRIVATE_CHATS) {
+        const firstUserId = privateChatWindows.keys().next().value;
+        closePrivateChat(firstUserId, false);
+    }
+
     const container = document.getElementById('privateChatsContainer');
+    const tabsContainer = document.getElementById('privateChatsTabs');
     
     const noChatEl = container.querySelector('.no-private-chat');
     if (noChatEl) {
         noChatEl.remove();
     }
 
+    const tabEl = document.createElement('div');
+    tabEl.className = 'private-chat-tab';
+    tabEl.dataset.userId = userId;
+    tabEl.innerHTML = `
+        <span class="tab-avatar">${avatar}</span>
+        <span class="tab-name">${escapeHtml(nickname)}</span>
+        <span class="tab-unread hidden" data-tab-unread="${userId}">0</span>
+        <button class="tab-close" data-tab-close="${userId}">×</button>
+    `;
+
     const windowEl = document.createElement('div');
     windowEl.className = 'private-chat-window';
     windowEl.dataset.userId = userId;
     
     windowEl.innerHTML = `
-        <div class="private-chat-header">
-            <div class="chat-title">
-                <span class="avatar">${avatar}</span>
-                <span class="title-text">${escapeHtml(nickname)}</span>
-            </div>
-            <button class="close-btn" data-close-user="${userId}">×</button>
-        </div>
         <div class="private-messages" data-private-messages="${userId}"></div>
         <div class="private-input-area">
             <button class="emoji-btn" data-emoji-target="private_${userId}">😊</button>
@@ -371,19 +470,45 @@ function openPrivateChat(userId, nickname, avatar) {
         </div>
     `;
 
+    tabsContainer.appendChild(tabEl);
     container.appendChild(windowEl);
-    privateChatWindows.set(userId, { nickname, avatar, element: windowEl });
+    privateChatWindows.set(userId, { 
+        nickname, 
+        avatar, 
+        element: windowEl, 
+        tabElement: tabEl,
+        openTime: Date.now()
+    });
 
-    windowEl.querySelector('.close-btn').addEventListener('click', () => closePrivateChat(userId));
+    tabsContainer.classList.remove('hidden');
+
+    tabEl.addEventListener('click', (e) => {
+        if (!e.target.classList.contains('tab-close')) {
+            setActivePrivateChat(userId);
+            clearUnreadCount(userId);
+        }
+    });
+
+    tabEl.querySelector('.tab-close').addEventListener('click', (e) => {
+        e.stopPropagation();
+        closePrivateChat(userId, true);
+    });
+
     windowEl.querySelector('[data-emoji-target]').addEventListener('click', (e) => {
         e.stopPropagation();
         currentEmojiTarget = `private_${userId}`;
         const picker = document.getElementById('emojiPicker');
         picker.classList.remove('hidden');
+        positionEmojiPicker(windowEl.querySelector(`[data-private-input="${userId}"]`));
     });
+
     windowEl.querySelector('[data-send-to]').addEventListener('click', () => sendPrivateMessage(userId));
     windowEl.querySelector(`[data-private-input="${userId}"]`).addEventListener('keypress', (e) => {
         if (e.key === 'Enter') sendPrivateMessage(userId);
+    });
+
+    windowEl.addEventListener('click', () => {
+        clearUnreadCount(userId);
     });
 
     ws.send(JSON.stringify({
@@ -391,23 +516,112 @@ function openPrivateChat(userId, nickname, avatar) {
         withUserId: userId
     }));
 
+    setActivePrivateChat(userId);
     switchTab('private');
 }
 
-function closePrivateChat(userId) {
+function setActivePrivateChat(userId) {
+    privateChatWindows.forEach((data, id) => {
+        data.element.classList.toggle('active', id === userId);
+        data.tabElement.classList.toggle('active', id === userId);
+    });
+    activePrivateChatId = userId;
+
+    const headerTitle = document.getElementById('headerTitle');
+    if (headerTitle) {
+        const chatData = privateChatWindows.get(userId);
+        if (chatData) {
+            headerTitle.textContent = chatData.avatar + ' ' + chatData.nickname;
+        }
+    }
+}
+
+function clearUnreadCount(userId) {
+    unreadCounts.set(userId, 0);
+    
+    const badgeEl = document.querySelector(`[data-unread="${userId}"]`);
+    if (badgeEl) {
+        badgeEl.textContent = '0';
+        badgeEl.classList.add('hidden');
+    }
+
+    const tabBadgeEl = document.querySelector(`[data-tab-unread="${userId}"]`);
+    if (tabBadgeEl) {
+        tabBadgeEl.textContent = '0';
+        tabBadgeEl.classList.add('hidden');
+    }
+
+    const privateTabBtn = document.querySelector('[data-tab="private"]');
+    if (privateTabBtn) {
+        updatePrivateTabBadge();
+    }
+}
+
+function incrementUnreadCount(userId) {
+    const current = unreadCounts.get(userId) || 0;
+    const newCount = current + 1;
+    unreadCounts.set(userId, newCount);
+
+    const badgeEl = document.querySelector(`[data-unread="${userId}"]`);
+    if (badgeEl) {
+        badgeEl.textContent = newCount > 99 ? '99+' : newCount;
+        badgeEl.classList.remove('hidden');
+    }
+
+    const tabBadgeEl = document.querySelector(`[data-tab-unread="${userId}"]`);
+    if (tabBadgeEl) {
+        tabBadgeEl.textContent = newCount > 99 ? '99+' : newCount;
+        tabBadgeEl.classList.remove('hidden');
+    }
+
+    updatePrivateTabBadge();
+}
+
+function updatePrivateTabBadge() {
+    const privateBtn = document.querySelector('[data-tab="private"]');
+    if (!privateBtn) return;
+
+    let existingBadge = privateBtn.querySelector('.tab-btn-unread');
+    const totalUnread = Array.from(unreadCounts.values()).reduce((sum, count) => sum + count, 0);
+
+    if (totalUnread > 0) {
+        if (!existingBadge) {
+            existingBadge = document.createElement('span');
+            existingBadge.className = 'tab-btn-unread';
+            privateBtn.appendChild(existingBadge);
+        }
+        existingBadge.textContent = totalUnread > 99 ? '99+' : totalUnread;
+        existingBadge.classList.remove('hidden');
+    } else {
+        if (existingBadge) {
+            existingBadge.classList.add('hidden');
+        }
+    }
+}
+
+function closePrivateChat(userId, focusNext = true) {
     const windowData = privateChatWindows.get(userId);
     if (windowData) {
         windowData.element.remove();
+        windowData.tabElement.remove();
         privateChatWindows.delete(userId);
+        unreadCounts.delete(userId);
     }
 
+    const tabsContainer = document.getElementById('privateChatsTabs');
     const container = document.getElementById('privateChatsContainer');
+    
     if (privateChatWindows.size === 0) {
+        tabsContainer.classList.add('hidden');
         container.innerHTML = `
             <div class="no-private-chat">
                 <p>点击左侧用户头像开始私聊</p>
             </div>
         `;
+        activePrivateChatId = null;
+    } else if (focusNext) {
+        const nextUserId = privateChatWindows.keys().next().value;
+        setActivePrivateChat(nextUserId);
     }
 }
 
@@ -432,6 +646,7 @@ function sendPrivateMessage(toUserId) {
 
 function handlePrivateMessage(message) {
     let chatUserId = null;
+    const isFromOthers = message.fromUserId !== currentUserId;
     
     if (message.fromUserId === currentUserId) {
         chatUserId = message.toUserId;
@@ -442,11 +657,26 @@ function handlePrivateMessage(message) {
     if (!privateChatWindows.has(chatUserId)) {
         const userItem = document.querySelector(`[data-user-id="${chatUserId}"]`);
         if (userItem) {
+            if (isFromOthers) {
+                incrementUnreadCount(chatUserId);
+            }
             const avatar = message.fromUserId === currentUserId ? message.fromAvatar : message.toAvatar;
             const nickname = message.fromUserId === currentUserId ? message.toNickname : message.fromNickname;
             openPrivateChat(chatUserId, nickname, avatar);
         } else {
             return;
+        }
+    } else {
+        if (isFromOthers) {
+            const isActiveChat = activePrivateChatId === chatUserId;
+            if (!isActiveChat) {
+                incrementUnreadCount(chatUserId);
+            } else {
+                const isPrivateTabActive = !document.querySelector('[data-tab="private"]').classList.contains('active');
+                if (isPrivateTabActive) {
+                    incrementUnreadCount(chatUserId);
+                }
+            }
         }
     }
 

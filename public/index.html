@@ -24,7 +24,11 @@
 
     <div id="chatPage" class="page hidden">
         <div class="chat-container">
-            <div class="sidebar">
+            <div class="sidebar-overlay" id="sidebarOverlay"></div>
+            <div class="sidebar" id="sidebar">
+                <div class="sidebar-header">
+                    <button class="sidebar-close" id="sidebarClose">×</button>
+                </div>
                 <div class="user-info">
                     <span id="currentAvatar" class="avatar-large"></span>
                     <span id="currentNickname" class="nickname"></span>
@@ -46,10 +50,13 @@
             </div>
 
             <div class="main-content">
-                <div id="publicPanel" class="chat-panel">
-                    <div class="chat-header">
-                        <h2>🌐 公共频道</h2>
+                <div class="chat-header">
+                    <button class="sidebar-toggle" id="sidebarToggle">☰</button>
+                    <div id="headerTitleContainer">
+                        <h2 id="headerTitle">🌐 公共频道</h2>
                     </div>
+                </div>
+                <div id="publicPanel" class="chat-panel">
                     <div id="publicMessages" class="messages-container"></div>
                     <div class="input-area">
                         <button id="publicEmojiBtn" class="emoji-btn">😊</button>
@@ -61,6 +68,7 @@
                 </div>
 
                 <div id="privatePanel" class="chat-panel hidden">
+                    <div class="private-chats-tabs" id="privateChatsTabs"></div>
                     <div id="privateChatsContainer" class="private-chats-container">
                         <div class="no-private-chat">
                             <p>点击左侧用户头像开始私聊</p>
