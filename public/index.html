@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>多人在线聊天室</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div id="loginPage" class="page">
+        <div class="login-container">
+            <h1>多人在线聊天室</h1>
+            <div class="form-group">
+                <label for="nickname">昵称：</label>
+                <input type="text" id="nickname" placeholder="请输入您的昵称" maxlength="20">
+            </div>
+            <div class="form-group">
+                <label>选择头像：</label>
+                <div id="avatarGrid" class="avatar-grid"></div>
+            </div>
+            <button id="loginBtn" class="btn-primary">进入聊天室</button>
+        </div>
+    </div>
+
+    <div id="chatPage" class="page hidden">
+        <div class="chat-container">
+            <div class="sidebar">
+                <div class="user-info">
+                    <span id="currentAvatar" class="avatar-large"></span>
+                    <span id="currentNickname" class="nickname"></span>
+                </div>
+                <div class="sidebar-tabs">
+                    <button class="tab-btn active" data-tab="public">
+                        <span class="tab-icon">🌐</span>
+                        公共频道
+                    </button>
+                    <button class="tab-btn" data-tab="private">
+                        <span class="tab-icon">💬</span>
+                        私聊
+                    </button>
+                </div>
+                <div class="online-section">
+                    <h3>在线用户 (<span id="onlineCount">0</span>)</h3>
+                    <div id="userList" class="user-list"></div>
+                </div>
+            </div>
+
+            <div class="main-content">
+                <div id="publicPanel" class="chat-panel">
+                    <div class="chat-header">
+                        <h2>🌐 公共频道</h2>
+                    </div>
+                    <div id="publicMessages" class="messages-container"></div>
+                    <div class="input-area">
+                        <button id="publicEmojiBtn" class="emoji-btn">😊</button>
+                        <div class="input-wrapper">
+                            <input type="text" id="publicInput" placeholder="输入消息..." maxlength="500">
+                            <button id="publicSendBtn" class="send-btn">发送</button>
+                        </div>
+                    </div>
+                </div>
+
+                <div id="privatePanel" class="chat-panel hidden">
+                    <div id="privateChatsContainer" class="private-chats-container">
+                        <div class="no-private-chat">
+                            <p>点击左侧用户头像开始私聊</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="emojiPicker" class="emoji-picker hidden">
+        <div class="emoji-grid" id="emojiGrid"></div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>
